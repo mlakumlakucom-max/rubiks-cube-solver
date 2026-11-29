@@ -26,9 +26,9 @@ const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 /** Search nodes allowed per cube, quick pass plus improvement passes. */
 const NODES_PER_CUBE = 30_000_000;
 /** Phase-1 solutions enumerated per depth (d1 = 10 and 11 exhaust below this). */
-const ENUM_QUICK = 3000;
+const ENUM_QUICK = 10000;
 /** Phase-1 solutions enumerated per depth in the improvement passes. */
-const ENUM_IMPROVE = 3000;
+const ENUM_IMPROVE = 10000;
 /** Deepest phase-1 search. */
 const MAX_D1 = 12;
 /** Deepest phase-2 completion considered for a target total. */
@@ -337,7 +337,7 @@ const ALL10 = Array.from({ length: 10 }, (_, k) => k);
 interface Tables {
   twist: Int32Array; flip: Int32Array; slice: Int32Array;
   corner2: Int32Array; edge2: Int32Array; slicePerm2: Int32Array;
-  pSliceTwist: Uint8Array; pSliceFlip: Uint8Array;
+  pSliceTwist: Uint8Array; pSliceFlip: Uint8Array; pTwistFlip: Uint8Array;
   pCornerSlice: Uint8Array; pEdgeSlice: Uint8Array;
 }
 
@@ -351,6 +351,10 @@ function buildTables(): Tables {
     const s = (i / N_FLIP) | 0; const f = i - s * N_FLIP;
     return mt.slice[s * 18 + m] * N_FLIP + mt.flip[f * 18 + m];
   }, ALL18);
+  const pTwistFlip = buildPrune(N_TWIST * N_FLIP, (i, m) => {
+    const t = (i / N_FLIP) | 0; const f = i - t * N_FLIP;
+    return mt.twist[t * 18 + m] * N_FLIP + mt.flip[f * 18 + m];
+  }, ALL18);
   const pCornerSlice = buildPrune(N_CORNER * N_SLICE_PERM, (i, k) => {
     const cn = (i / N_SLICE_PERM) | 0; const sp = i - cn * N_SLICE_PERM;
     return mt.corner2[cn * 10 + k] * N_SLICE_PERM + mt.slicePerm2[sp * 10 + k];
@@ -359,7 +363,7 @@ function buildTables(): Tables {
     const e = (i / N_SLICE_PERM) | 0; const sp = i - e * N_SLICE_PERM;
     return mt.edge2[e * 10 + k] * N_SLICE_PERM + mt.slicePerm2[sp * 10 + k];
   }, ALL10);
-  return { ...mt, pSliceTwist, pSliceFlip, pCornerSlice, pEdgeSlice };
+  return { ...mt, pSliceTwist, pSliceFlip, pTwistFlip, pCornerSlice, pEdgeSlice };
 }
 
 // ---------------------------------------------------------------------------
@@ -409,7 +413,8 @@ class Solver {
   h1(twist: number, flip: number, slice: number): number {
     const a = this.t.pSliceTwist[slice * N_TWIST + twist];
     const b = this.t.pSliceFlip[slice * N_FLIP + flip];
-    return a > b ? a : b;
+    const c = this.t.pTwistFlip[twist * N_FLIP + flip];
+    return a > b ? (a > c ? a : c) : (b > c ? b : c);
   }
   h2(corner: number, edge: number, sp: number): number {
     const a = this.t.pCornerSlice[corner * N_SLICE_PERM + sp];
